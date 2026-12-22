@@ -552,7 +552,9 @@ class SandboxStore:
             existing = self.usage_events.get(payload.event_id)
             candidate = UsageEvent(**payload.model_dump(), owner_tenant_ref=tenant_ref)
             if existing:
-                if existing != candidate:
+                if (existing.owner_tenant_ref != tenant_ref or
+                        existing.model_dump(exclude={"observed_at", "pricing_applied", "accounting_posted", "schema_version"}) !=
+                        candidate.model_dump(exclude={"observed_at", "pricing_applied", "accounting_posted", "schema_version"})):
                     raise HTTPException(status_code=409, detail="usage event idempotency conflict")
                 return existing
             definition_key = (
