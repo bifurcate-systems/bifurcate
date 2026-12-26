@@ -1039,7 +1039,7 @@
         applyLocale();
       });
 
-      document.getElementById("refreshAll").addEventListener("click", () => refresh().catch((err) => setStatus(err.message, true)));
+      document.getElementById("refreshAll").addEventListener("click", () => refresh().then(() => setStatus("")).catch((err) => setStatus(err.message, true)));
       document.getElementById("seedDemo").addEventListener("click", () => seedDemo().catch((err) => setStatus(err.message, true)));
 
       document.getElementById("registerForm").addEventListener("submit", async (event) => {

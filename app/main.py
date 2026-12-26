@@ -24,7 +24,9 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def persist_mutations(request, call_next):
-        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and write_token:
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if not write_token or not write_token.strip():
+                return JSONResponse({"detail": "write access is disabled"}, status_code=503)
             if request.headers.get("authorization") != f"Bearer {write_token}":
                 return JSONResponse({"detail": "write authorization required"}, status_code=401)
             if not request.headers.get("x-re8ch-tenant"):

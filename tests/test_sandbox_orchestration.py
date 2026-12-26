@@ -2,14 +2,17 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.usefixtures("write_credentials")
 
 from app.main import create_app
 from app.models import now_utc
 
 
 def make_client() -> TestClient:
-    return TestClient(create_app())
+    return TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
 
 
 def register_device(client: TestClient) -> tuple[dict, dict, dict]:

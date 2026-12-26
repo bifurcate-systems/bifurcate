@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.usefixtures("write_credentials")
 
 from app.main import create_app
 
 
 def client_with_agent(agent_id: str = "research-agent") -> TestClient:
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     response = client.post(
         "/api/v1/agents/register",
         json={
@@ -187,7 +190,7 @@ def test_nested_credential_material_is_rejected_from_lineage() -> None:
 
 
 def test_trace_console_runs_and_lists_simulated_a2() -> None:
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     page = client.get("/trace")
     assert page.status_code == 200
     assert "Bifurcate 能力测试追溯" in page.text

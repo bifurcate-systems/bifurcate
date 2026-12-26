@@ -1,12 +1,15 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import pytest
 from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.usefixtures("write_credentials")
 from app.main import create_app
 
 
 def test_custom_service_and_usage_are_tenant_isolated():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     headers = {"X-RE8CH-Tenant": "seller-org"}
     definition = client.post("/api/v1/service-definitions", headers=headers, json={
         "name": "External GPU", "resource_class": "custom.compute.gpu.v1", "version": 1,
@@ -35,7 +38,7 @@ def test_custom_service_and_usage_are_tenant_isolated():
 
 
 def test_resource_dependency_cannot_cross_tenants():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     one = client.post("/api/v1/resources", headers={"X-RE8CH-Tenant": "one"},
                       json={"name": "one", "kind": "compute"}).json()
     two = client.post("/api/v1/resources", headers={"X-RE8CH-Tenant": "two"},
@@ -48,7 +51,7 @@ def test_resource_dependency_cannot_cross_tenants():
 
 
 def test_secret_like_provider_metadata_is_rejected():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     response = client.post("/api/v1/external-compute-providers", headers={"X-RE8CH-Tenant": "one"}, json={
         "name": "bad", "resource_class": "custom.compute.v1", "region_ref": "x",
         "service_definition_version": 1, "evidence_ref": "sha256:" + "a" * 64,
@@ -59,7 +62,7 @@ def test_secret_like_provider_metadata_is_rejected():
 
 def test_signed_tenant_context_rejects_spoofing(monkeypatch):
     monkeypatch.setenv("BIFURCATE_TENANT_CONTEXT_SECRET", "test-context-secret")
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     assert client.get("/api/v1/resources", headers={"X-RE8CH-Tenant": "victim"}).status_code == 401
     signature = hmac.new(b"test-context-secret", b"victim", hashlib.sha256).hexdigest()
     response = client.get("/api/v1/resources", headers={
@@ -69,7 +72,7 @@ def test_signed_tenant_context_rejects_spoofing(monkeypatch):
 
 
 def test_usage_must_reference_owned_provider_and_definition_version():
-    client = TestClient(create_app())
+    client = TestClient(create_app(), headers={"Authorization": "Bearer local-test-token", "X-RE8CH-Tenant": "legacy"})
     headers = {"X-RE8CH-Tenant": "seller-org"}
     assert client.post("/api/v1/service-definitions", headers=headers, json={
         "name": "GPU", "resource_class": "custom.compute.gpu.v1", "version": 1,
