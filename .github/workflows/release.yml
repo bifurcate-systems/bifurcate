@@ -3,6 +3,7 @@ name: Signed Bifurcate image
 on:
   push:
     branches: [main]
+    paths-ignore: ['.github/workflows/verify-image.yml']
 
 permissions:
   contents: read
