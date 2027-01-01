@@ -2,6 +2,11 @@ name: Verify signed workload
 on:
   workflow_dispatch:
     inputs:
+      previous_digest:
+        description: Signed baseline for rollback
+        type: string
+        required: true
+        default: sha256:0e92d3cfec6cd15a8d04bd817cc94867d5abb4838c8a64e530b3c96954a2578b
       digest:
         required: true
         type: string
@@ -14,6 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
+      PREVIOUS: ${{ inputs.previous_digest }}
       DIGEST: ${{ inputs.digest }}
       IMAGE: ghcr.io/bifurcate-systems/bifurcate
     steps:
@@ -26,25 +32,87 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Verify main release identity and load the exact image
+      - name: Verify both signed main releases before cluster creation
         run: |
           set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          cosign verify --certificate-identity https://github.com/bifurcate-systems/bifurcate/.github/workflows/release.yml@refs/heads/main --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$DIGEST" >/dev/null
+          [[ "$PREVIOUS" != "$DIGEST" ]]
+          for ref in "$PREVIOUS" "$DIGEST"; do
+            [[ "$ref" =~ ^sha256:[a-f0-9]{64}$ ]]
+            cosign verify --certificate-identity https://github.com/bifurcate-systems/bifurcate/.github/workflows/release.yml@refs/heads/main \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$ref" >/dev/null
+            echo "Verified $IMAGE@$ref"
+          done
+      - name: Create an isolated cluster and synthetic write identity
+        run: |
+          set -euo pipefail
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.29.0/kind-linux-amd64 -o kind
           echo "c72eda46430f065fb45c5f70e7c957cc9209402ef309294821978677c8fb3284  kind" | sha256sum -c
           chmod +x kind
-          ./kind create cluster --wait 120s
+          export KUBECONFIG="$RUNNER_TEMP/smoke.kubeconfig"
+          echo "KUBECONFIG=$KUBECONFIG" >> "$GITHUB_ENV"
+          ./kind create cluster --name smoke --kubeconfig "$KUBECONFIG" --wait 120s
+          [[ "$(kubectl config current-context)" == kind-smoke ]]
           kubectl create secret generic ghcr --from-file=.dockerconfigjson="$HOME/.docker/config.json" --type=kubernetes.io/dockerconfigjson
           kubectl patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr"}]}'
-      - name: Roll out chart and exercise the service
+          umask 077
+          openssl rand -hex 32 | tr -d '\n' > write-token
+          kubectl create secret generic smoke-write --from-file=token=write-token
+      - name: Time Recreate rollout, rollback and recovery on a disposable PVC
         run: |
           set -euo pipefail
-          helm install smoke charts/bifurcate --set-string image.digest="$DIGEST"
-          kubectl rollout status deployment/smoke-bifurcate --timeout=180s
-          kubectl get pods -o custom-columns=READY:.status.containerStatuses[*].ready,IMAGE:.status.containerStatuses[*].imageID
-          kubectl port-forward service/smoke-bifurcate 18080:8080 &
-          trap 'kill $!' EXIT
-          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:18080/healthz | jq -e '.app_name=="bifurcate" and .status=="ok"'
-          curl -fsS http://127.0.0.1:18080/api/v1/tasks | jq -e 'type=="array" and length==0'
+          [[ "$KUBECONFIG" == "$RUNNER_TEMP/smoke.kubeconfig" && "$(kubectl config current-context)" == kind-smoke ]]
+          echo '| Phase | Revision | Digest | Ready ms | Consumer verified ms | Persisted tasks |' >> "$GITHUB_STEP_SUMMARY"
+          echo '|---|---:|---|---:|---:|---:|' >> "$GITHUB_STEP_SUMMARY"
+          url=http://127.0.0.1:18080
+          tasks='[]'
+          previous_uid=''
+          probe() (
+            set -euo pipefail
+            kubectl port-forward service/smoke-bifurcate 18080:8080 >"$RUNNER_TEMP/forward.log" 2>&1 &
+            forward=$!
+            trap 'kill "$forward" 2>/dev/null || true; wait "$forward" 2>/dev/null || true' EXIT
+            curl --retry 10 --retry-delay 1 --retry-connrefused --max-time 5 -fsS "$url/healthz" |
+              jq -e '.app_name=="bifurcate" and .status=="ok"' >/dev/null
+            curl -fsS "$url/api/v1/tasks" | jq -e --argjson expected "$tasks" \
+              'type=="array" and (map(.task.taskId)|sort)==($expected|sort) and all(.[]; .task.status=="released")' >/dev/null
+            curl -fsS -X POST -H "Authorization: Bearer $(cat "$RUNNER_TEMP/write-token")" -H 'X-RE8CH-Tenant: legacy' \
+              "$url/api/v1/capability-tests/simulated-a2" |
+              jq -er 'select(.task.status=="released" and .task.claimedBy=="agent-a2" and (.evidence|length)==6) | .task.taskId' > "$RUNNER_TEMP/task-id"
+            id=$(cat "$RUNNER_TEMP/task-id")
+            curl -fsS "$url/api/v1/tasks/$id" | jq -e --arg id "$id" '.task.taskId==$id and .task.status=="released"' >/dev/null
+          )
+          transition() {
+            local phase=$1 revision=$2 expected=$3 start ready pod uid elapsed
+            shift 3
+            start=$(date +%s%3N)
+            "$@"
+            kubectl rollout status deployment/smoke-bifurcate --timeout=180s
+            ready=$(( $(date +%s%3N) - start ))
+            pod=$(kubectl get pods -l app.kubernetes.io/instance=smoke -o json)
+            uid=$(jq -er --arg ref "$IMAGE@$expected" '
+              [.items[] | select(.metadata.deletionTimestamp==null)] | select(length==1) | .[0]
+              | select(.spec.containers[0].image==$ref and .status.containerStatuses[0].ready==true)
+              | .metadata.uid' <<< "$pod")
+            [[ -n "$uid" && "$uid" != "$previous_uid" ]]
+            previous_uid=$uid
+            helm status smoke -o json | jq -e --argjson rev "$revision" '.version==$rev and .info.status=="deployed"' >/dev/null
+            echo "$phase $expected $uid"
+            kubectl get pods -o custom-columns='READY:.status.containerStatuses[*].ready,IMAGE:.status.containerStatuses[*].imageID'
+            probe
+            tasks=$(jq -c --arg id "$(cat "$RUNNER_TEMP/task-id")" '.+[$id]' <<< "$tasks")
+            elapsed=$(( $(date +%s%3N) - start ))
+            echo "| $phase | $revision | $expected | $ready | $elapsed | $(jq length <<< "$tasks") |" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          settings=(--set persistence.enabled=true --set-string auth.writeTokenSecretName=smoke-write)
+          transition baseline 1 "$PREVIOUS" helm install smoke charts/bifurcate "${settings[@]}" --set-string image.digest="$PREVIOUS"
+          transition rollout 2 "$DIGEST" helm upgrade smoke charts/bifurcate "${settings[@]}" --set-string image.digest="$DIGEST"
+          transition rollback 3 "$PREVIOUS" helm rollback smoke 1
+          transition recovery 4 "$DIGEST" helm upgrade smoke charts/bifurcate "${settings[@]}" --set-string image.digest="$DIGEST"
+      - name: Remove the disposable cluster
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/write-token"
+          if [[ -x "$RUNNER_TEMP/kind" && -f "$RUNNER_TEMP/smoke.kubeconfig" ]]; then
+            "$RUNNER_TEMP/kind" delete cluster --name smoke --kubeconfig "$RUNNER_TEMP/smoke.kubeconfig"
+          fi
