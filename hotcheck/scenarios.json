@@ -1,0 +1,8 @@
+{
+  "model": "distilbert/distilbert-base-uncased-finetuned-sst-2-english",
+  "revision": "714eb0fa89d2f80546fda750413ed43d93601a13",
+  "cases": [
+    {"id":"review-positive","prompt":"This film is beautiful and absolutely wonderful.","expected":"POSITIVE"},
+    {"id":"review-negative","prompt":"It was terrible, boring and painfully bad.","expected":"NEGATIVE"}
+  ]
+}

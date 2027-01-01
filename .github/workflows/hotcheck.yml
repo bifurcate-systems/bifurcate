@@ -1,0 +1,47 @@
+name: Isolated consumer hot check
+on:
+  pull_request:
+    paths: ['app/**', 'hotcheck/**', 'pyproject.toml', '.github/workflows/hotcheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: consumer-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  journey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DOWNLOAD_TIMEOUT: '90'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Start a throwaway identity provider
+        run: |
+          set -euo pipefail
+          export KC_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$KC_BOOTSTRAP_ADMIN_PASSWORD"
+          echo "HC_ADMIN=$KC_BOOTSTRAP_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d --name hc-idp --rm -p 127.0.0.1:18981:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=hc-admin -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+            quay.io/keycloak/keycloak:26.2.5 start-dev
+      - name: Install CPU inference and product
+        run: |
+          python -m pip install 'torch==2.8.0' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e '.[test]' 'transformers==4.57.3'
+      - name: Exercise product baseline
+        run: |
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 3 http://127.0.0.1:18981/realms/master/.well-known/openid-configuration >/dev/null
+          python -m hotcheck.journey
+      - name: Destroy the disposable identity store
+        if: always()
+        run: |
+          if docker container inspect hc-idp > /dev/null 2>&1; then docker rm -f hc-idp; fi
+          test -z "$(docker ps -aq --filter name=^/hc-idp$)"
