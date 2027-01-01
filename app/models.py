@@ -557,6 +557,7 @@ class EntityEvidence(EntityEvidenceCreate):
 
 
 class AgentTask(BaseModel):
+    owner_tenant_ref: str = "legacy"
     task_id: str = Field(alias="taskId")
     message_id: str = Field(alias="messageId")
     sender: str

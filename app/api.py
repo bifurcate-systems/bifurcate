@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
@@ -66,7 +67,7 @@ def tenant_context(
     x_re8ch_tenant: str = Header(default="legacy"),
     x_re8ch_tenant_signature: str | None = Header(default=None),
 ) -> str:
-    if not x_re8ch_tenant or len(x_re8ch_tenant) > 80:
+    if len(x_re8ch_tenant) > 80 or not re.fullmatch(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?", x_re8ch_tenant):
         raise HTTPException(status_code=400, detail="invalid tenant context")
     context_secret = os.getenv("BIFURCATE_TENANT_CONTEXT_SECRET")
     if context_secret:
@@ -92,54 +93,54 @@ def heartbeat_agent(
 
 
 @router.post("/messages", response_model=A2AMessage, status_code=202)
-def receive_message(payload: A2AMessageCreate, store: SandboxStore = Depends(get_store)) -> A2AMessage:
-    return store.receive_message(payload)
+def receive_message(payload: A2AMessageCreate, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> A2AMessage:
+    return store.receive_message(payload, tenant=tenant)
 
 
 @router.post("/tasks/{task_id}/claim", response_model=AgentTask)
-def claim_task(task_id: str, payload: TaskClaim, store: SandboxStore = Depends(get_store)) -> AgentTask:
-    return store.claim_task(task_id, payload)
+def claim_task(task_id: str, payload: TaskClaim, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> AgentTask:
+    return store.claim_task(task_id, payload, tenant=tenant)
 
 
 @router.post("/tasks/{task_id}/events", response_model=TaskEvent, status_code=201)
 def add_task_event(
-    task_id: str, payload: TaskEventCreate, store: SandboxStore = Depends(get_store)
+    task_id: str, payload: TaskEventCreate, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)
 ) -> TaskEvent:
-    return store.add_task_event(task_id, payload)
+    return store.add_task_event(task_id, payload, tenant=tenant)
 
 
 @router.post("/tasks/{task_id}/resource-intent", response_model=ResourceIntent, status_code=201)
 def submit_resource_intent(
-    task_id: str, payload: ResourceIntentCreate, store: SandboxStore = Depends(get_store)
+    task_id: str, payload: ResourceIntentCreate, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)
 ) -> ResourceIntent:
-    return store.submit_resource_intent(task_id, payload)
+    return store.submit_resource_intent(task_id, payload, tenant=tenant)
 
 
 @router.post("/tasks/{task_id}/evidence", response_model=EntityEvidence, status_code=201)
 def add_task_evidence(
-    task_id: str, payload: EntityEvidenceCreate, store: SandboxStore = Depends(get_store)
+    task_id: str, payload: EntityEvidenceCreate, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)
 ) -> EntityEvidence:
-    return store.add_entity_evidence(task_id, payload)
+    return store.add_entity_evidence(task_id, payload, tenant=tenant)
 
 
 @router.get("/tasks/{task_id}", response_model=TaskView)
-def get_task(task_id: str, store: SandboxStore = Depends(get_store)) -> TaskView:
-    return store.get_task_view(task_id)
+def get_task(task_id: str, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> TaskView:
+    return store.get_task_view(task_id, tenant=tenant)
 
 
 @router.get("/tasks", response_model=list[TaskView])
-def list_tasks(store: SandboxStore = Depends(get_store)) -> list[TaskView]:
-    return store.list_task_views()
+def list_tasks(store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> list[TaskView]:
+    return store.list_task_views(tenant=tenant)
 
 
 @router.post("/capability-tests/simulated-a2", response_model=TaskView, status_code=201)
-def run_simulated_a2(store: SandboxStore = Depends(get_store)) -> TaskView:
-    return store.run_simulated_a2()
+def run_simulated_a2(store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> TaskView:
+    return store.run_simulated_a2(tenant=tenant)
 
 
 @router.get("/entities/tasks", response_model=list[TaskView])
-def get_tasks_for_entity(entityRef: str, store: SandboxStore = Depends(get_store)) -> list[TaskView]:
-    return store.tasks_for_entity(entityRef)
+def get_tasks_for_entity(entityRef: str, store: SandboxStore = Depends(get_store), tenant: str = Depends(tenant_context)) -> list[TaskView]:
+    return store.tasks_for_entity(entityRef, tenant=tenant)
 
 
 @router.post("/executors", response_model=Executor, status_code=201)

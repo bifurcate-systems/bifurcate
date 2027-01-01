@@ -207,3 +207,17 @@ def test_trace_console_runs_and_lists_simulated_a2() -> None:
     listed = client.get("/api/v1/tasks")
     assert listed.status_code == 200
     assert listed.json()[0]["task"]["taskId"] == body["task"]["taskId"]
+
+
+def test_trace_lineage_follows_request_tenant():
+    client = client_with_agent()
+    for tenant in ("legacy", "isolated"):
+        headers = {"X-RE8CH-Tenant": tenant}
+        view = client.post("/api/v1/capability-tests/simulated-a2", headers=headers).json()
+        path = f"/api/v1/bifurcations/{view['bifurcation']['id']}/lineage"
+        task = f"/api/v1/tasks/{view['task']['taskId']}"
+        assert client.get(path, headers=headers).status_code == 200
+        assert client.get(task, headers=headers).status_code == 200
+        assert len(client.get("/api/v1/tasks", headers=headers).json()) == 1
+        for url in (path, task):
+            assert client.get(url, headers={"X-RE8CH-Tenant": "other"}).status_code == 404

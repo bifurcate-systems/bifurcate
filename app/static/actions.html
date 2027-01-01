@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations · Bifurcate</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui;margin:auto;padding:24px;max-width:1100px;background:#f4f6f9;color:#17243b}
+nav{display:flex;gap:18px}a{color:#184bb4}main{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+section,form{background:white;border:1px solid #d9dfe8;padding:20px;border-radius:12px;min-width:0}
+input,button,select,textarea{display:block;width:100%;padding:10px;border-radius:6px;border:1px solid #b2bfd2;font:inherit}
+button{background:#194cbe;color:white;cursor:pointer;margin-top:20px}button:disabled{opacity:.55}label{display:block;margin-bottom:12px;font-weight:500}
+pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 monospace}pre{max-height:65vh;overflow:auto}
+textarea{font-family:monospace}small{color:#526179}h2{font-size:18px;margin-top:0}
+@media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+<nav><a href="/">Sandbox</a><a href="/trace">Task trace</a></nav>
+<h1>Operations</h1>
+<main><form><label>Action<select id="operation"></select></label>
+<small id="route"></small><div id="fields"></div>
+<button disabled>Run</button>
+<small>Writes require an authorized gateway. Do not enter credentials.</small></form>
+<section><h2 id="status" aria-live="polite">Result</h2><pre id="result">Select an action to begin.</pre></section></main>
+<script type="module">
+const $ = selector => document.querySelector(selector)
+const select = $('#operation'), form = $('form'), submit = $('button')
+const [actions, spec] = await Promise.all(['/console/actions.json','/openapi.json'].map(async url => (await fetch(url)).json()))
+for (const [id, action] of Object.entries(actions)) select.add(new Option(action.label, id))
+function render() {
+  const action = actions[select.value]
+  const schema = spec.paths[action.path][action.method.toLowerCase()]
+  $('#route').textContent = action.method + ' ' + action.path
+  $('#fields').replaceChildren()
+  function field(name, title, required, multiline=false) {
+    const label = document.createElement('label')
+    label.textContent = title
+    const input = document.createElement(multiline ? 'textarea' : 'input')
+    input.name = name
+    input.required = required
+    input.autocomplete = 'off'
+    if (multiline) input.rows = 3
+    label.append(input)
+    $('#fields').append(label)
+  }
+  for (const param of schema.parameters || []) {
+    if (['path','query'].includes(param.in)) field(param.name,param.name,param.required)
+  }
+  if (schema.requestBody) {
+    const ref = schema.requestBody.content['application/json'].schema.$ref
+    const model = spec.components.schemas[ref.split('/').pop()]
+    for (const [key, def] of Object.entries(model.properties)) {
+      const required = model.required?.includes(key) || false
+      const item = def.anyOf?.[0] || def
+      const type = item.type || spec.components.schemas[item.$ref?.split('/').pop()]?.type || 'string'
+      const structured = ['object','array'].includes(type)
+      field('body.'+key, (def.title || key) + (structured ? ' · JSON' : '') + (required ? ' *' : ''), required, structured)
+      form.elements.namedItem('body.'+key).dataset.type = type
+    }
+  }
+  submit.textContent = action.label
+  submit.disabled = false
+}
+select.onchange = render
+render()
+form.onsubmit = async event => {
+  event.preventDefault()
+  const action = actions[select.value]
+  let path = action.path
+  const body = {}, query = new URLSearchParams()
+  submit.disabled = select.disabled = true
+  $('#status').textContent = 'Working…'
+  try {
+    for (const [key,value] of new FormData(form)) {
+      if (!value) continue
+      if (key.startsWith('body.')) {
+        const type = form.elements.namedItem(key).dataset.type
+        body[key.slice(5)] = type === 'string' ? value : JSON.parse(value)
+      } else if (path.includes('{'+key+'}')) {
+        if (['.','..'].includes(value)) throw new Error('Invalid identifier')
+        path = path.replace('{'+key+'}',encodeURIComponent(value))
+      } else query.set(key,value)
+    }
+    if (query.size) path += '?' + query
+    const options = {method:action.method, redirect:'error'}
+    if (spec.paths[action.path][action.method.toLowerCase()].requestBody) {
+      options.headers = {'Content-Type':'application/json'}
+      options.body = JSON.stringify(body)
+    }
+    const response = await fetch(path,options)
+    $('#result').textContent = JSON.stringify(await response.json(), null, 2)
+    $('#status').textContent = action.label+' · '+response.status
+  } catch (error) {
+    $('#status').textContent = 'Unable to complete action'
+    $('#result').textContent = error.message
+  } finally { submit.disabled = select.disabled = false }
+}
+</script></html>
