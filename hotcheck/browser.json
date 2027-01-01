@@ -1,0 +1,412 @@
+[
+  {
+    "action": "register_agent",
+    "body": {
+      "agent_id": "research-agent",
+      "version": "1.0.0",
+      "capabilities": [
+        "a2a",
+        "resource-intent",
+        "web-research"
+      ],
+      "lease_seconds": 60
+    }
+  },
+  {
+    "action": "heartbeat_agent",
+    "agent_id": "research-agent",
+    "body": {
+      "lease_seconds": 60
+    }
+  },
+  {
+    "action": "receive_message",
+    "body": {
+      "messageId": "msg-standard-001",
+      "taskId": "task-standard-001",
+      "sender": "capability-test",
+      "recipient": "research-agent",
+      "traceId": "trace-standard-001",
+      "parts": [
+        {
+          "kind": "text",
+          "content": "Research CubeSandbox versus Kubernetes Pod sandbox and write three artifacts.",
+          "media_type": "text/plain"
+        }
+      ]
+    }
+  },
+  {
+    "action": "claim_task",
+    "task_id": "task-standard-001",
+    "body": {
+      "agentId": "research-agent"
+    }
+  },
+  {
+    "action": "add_task_event",
+    "task_id": "task-standard-001",
+    "body": {
+      "eventType": "agent.planning",
+      "targetStatus": "planning",
+      "actorId": "research-agent",
+      "summary": "planning standard research task"
+    },
+    "save": "add_task_event"
+  },
+  {
+    "action": "submit_resource_intent",
+    "task_id": "task-standard-001",
+    "body": {
+      "purpose": "public web research with durable artifacts",
+      "idempotencyKey": "task-standard-001/resources/v1"
+    },
+    "save": "submit_resource_intent"
+  },
+  {
+    "action": "get_task",
+    "task_id": "task-standard-001"
+  },
+  {
+    "action": "add_task_evidence",
+    "task_id": "task-standard-001",
+    "body": {
+      "entityType": "cube-sandbox",
+      "entityRef": "cube://sandbox-standard-001",
+      "relation": "executes-task",
+      "details": {
+        "node": "r640",
+        "template": "sandbox-code"
+      },
+      "evidenceUri": "audit://cube/standard-001"
+    },
+    "save": "add_task_evidence"
+  },
+  {
+    "action": "get_tasks_for_entity",
+    "entityRef": "cube://sandbox-standard-001"
+  },
+  {
+    "action": "run_simulated_a2"
+  },
+  {
+    "action": "list_tasks"
+  },
+  {
+    "action": "create_service_definition",
+    "body": {
+      "name": "External GPU",
+      "resource_class": "custom.compute.gpu.v1",
+      "version": 1,
+      "meters": [
+        {
+          "code": "gpu_second",
+          "unit": "GPU-second",
+          "aggregation": "sum",
+          "source": "signed-provider"
+        }
+      ]
+    },
+    "save": "create_service_definition"
+  },
+  {
+    "action": "create_external_compute_provider",
+    "body": {
+      "name": "Owner GPU",
+      "resource_class": "custom.compute.gpu.v1",
+      "region_ref": "cn-south",
+      "service_definition_version": 1,
+      "capabilities": [
+        "cuda"
+      ],
+      "capacity": {
+        "gpu": 1
+      },
+      "evidence_ref": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "meter_codes": [
+        "gpu_second"
+      ]
+    },
+    "save": "create_external_compute_provider"
+  },
+  {
+    "action": "record_usage_event",
+    "body": {
+      "event_id": "ue_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "resource_ref": "$create_external_compute_provider",
+      "service_class": "custom.compute.gpu.v1",
+      "service_definition_version": 1,
+      "meter": "gpu_second",
+      "quantity": 60,
+      "unit": "GPU-second",
+      "period_start": "$start",
+      "period_end": "$end",
+      "region_ref": "cn-south",
+      "evidence_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  },
+  {
+    "action": "list_usage_events"
+  },
+  {
+    "action": "create_executor",
+    "body": {
+      "name": "android-lab-01",
+      "kind": "android_device_agent",
+      "connection_hint": {
+        "endpoint": "adb-proxy://lab/android-lab-01"
+      }
+    },
+    "save": "create_executor"
+  },
+  {
+    "action": "create_resource",
+    "body": {
+      "name": "Pixel 8 - WeChat Publisher",
+      "kind": "device",
+      "binding": {
+        "executor_id": "$create_executor",
+        "device_serial": "lab-pixel-8"
+      },
+      "capabilities": [
+        "view",
+        "tap",
+        "input",
+        "open_app",
+        "upload_file"
+      ],
+      "metadata": {
+        "apps": [
+          "com.tencent.mm",
+          "com.tencent.mp"
+        ],
+        "login_state": "ready"
+      }
+    },
+    "save": "Pixel"
+  },
+  {
+    "action": "create_account_profile",
+    "body": {
+      "resource_id": "$Pixel",
+      "label": "WeChat main account",
+      "account_ref": "device-local:wechat-main",
+      "status": "ready",
+      "login_strategy": "human verify_code when challenged"
+    },
+    "save": "create_account_profile"
+  },
+  {
+    "action": "create_resource_request",
+    "body": {
+      "agent_id": "agent-publisher-01",
+      "resource_id": "$Pixel",
+      "purpose": "Publish article draft through Android app",
+      "requested_actions": [
+        "view",
+        "tap",
+        "input",
+        "open_app",
+        "upload_file"
+      ],
+      "requested_minutes": 30
+    },
+    "save": "create_resource_request"
+  },
+  {
+    "action": "approve_resource_request",
+    "request_id": "$create_resource_request",
+    "body": {
+      "approver_id": "owner",
+      "audit_required": true
+    },
+    "save": "approve_resource_request"
+  },
+  {
+    "action": "start_run_session",
+    "body": {
+      "grant_id": "$approve_resource_request",
+      "agent_id": "agent-publisher-01",
+      "objective": "Open publisher app and prepare article submission"
+    },
+    "save": "start_run_session"
+  },
+  {
+    "action": "record_run_action",
+    "session_id": "$start_run_session",
+    "body": {
+      "action": "tap",
+      "summary": "Tapped compose button",
+      "evidence_uri": "screen://latest"
+    },
+    "save": "record_run_action"
+  },
+  {
+    "action": "create_human_task",
+    "body": {
+      "run_session_id": "$start_run_session",
+      "task_type": "verify_code",
+      "title": "WeChat verification challenge",
+      "instructions": "Complete verification on the phone."
+    },
+    "save": "create_human_task"
+  },
+  {
+    "action": "get_resource_state",
+    "resource_id": "$Pixel"
+  },
+  {
+    "action": "complete_human_task",
+    "task_id": "$create_human_task",
+    "body": {
+      "status": "completed",
+      "result": "Verification completed."
+    }
+  },
+  {
+    "action": "complete_run_session",
+    "session_id": "$start_run_session",
+    "body": {
+      "status": "completed",
+      "summary": "Published draft and released phone."
+    }
+  },
+  {
+    "action": "get_run_audit_events",
+    "session_id": "$start_run_session"
+  },
+  {
+    "action": "create_resource",
+    "body": {
+      "name": "shared-cpu-ram",
+      "kind": "compute",
+      "capabilities": [
+        "reserve",
+        "execute"
+      ]
+    },
+    "save": "shared-cpu-ram"
+  },
+  {
+    "action": "create_resource",
+    "body": {
+      "name": "advanced-fabric-egress",
+      "kind": "network",
+      "capabilities": [
+        "connect",
+        "egress"
+      ]
+    },
+    "save": "advanced-fabric-egress"
+  },
+  {
+    "action": "create_resource",
+    "body": {
+      "name": "rook-cephfs",
+      "kind": "storage",
+      "capabilities": [
+        "mount",
+        "read",
+        "write"
+      ]
+    },
+    "save": "rook-cephfs"
+  },
+  {
+    "action": "create_resource",
+    "body": {
+      "name": "cube-sandbox-runtime",
+      "kind": "sandbox",
+      "capabilities": [
+        "create",
+        "execute",
+        "destroy"
+      ]
+    },
+    "save": "cube-sandbox-runtime"
+  },
+  {
+    "action": "create_resource_dependency",
+    "body": {
+      "upstream_resource_id": "$shared-cpu-ram",
+      "downstream_resource_id": "$cube-sandbox-runtime",
+      "relation": "executes_on",
+      "purpose": "provide an isolated agent execution cell"
+    },
+    "save": "create_resource_dependency"
+  },
+  {
+    "action": "create_resource_dependency",
+    "body": {
+      "upstream_resource_id": "$advanced-fabric-egress",
+      "downstream_resource_id": "$cube-sandbox-runtime",
+      "relation": "routes_through",
+      "purpose": "provide an isolated agent execution cell"
+    },
+    "save": "create_resource_dependency"
+  },
+  {
+    "action": "create_resource_dependency",
+    "body": {
+      "upstream_resource_id": "$rook-cephfs",
+      "downstream_resource_id": "$cube-sandbox-runtime",
+      "relation": "mounts",
+      "purpose": "provide an isolated agent execution cell"
+    },
+    "save": "create_resource_dependency"
+  },
+  {
+    "action": "create_bifurcation",
+    "body": {
+      "agent_id": "agent-research-01",
+      "purpose": "run a web research plugin",
+      "terminal_resource_id": "$cube-sandbox-runtime",
+      "requested_capabilities": [
+        "execute",
+        "egress",
+        "write"
+      ],
+      "sandbox_template": "agent-general-v1",
+      "model_alias": "deepseek-v4-flash"
+    },
+    "save": "create_bifurcation"
+  },
+  {
+    "action": "get_bifurcation_lineage",
+    "bifurcation_id": "$create_bifurcation"
+  },
+  {
+    "action": "consume_bifurcation",
+    "bifurcation_id": "$create_bifurcation",
+    "body": {
+      "sandbox_provider": "cube-sandbox",
+      "sandbox_instance_ref": "cube://sandbox-123",
+      "model_route_ref": "litellm://deepseek-v4-flash",
+      "evidence_uri": "audit://run-123"
+    }
+  },
+  {
+    "action": "list_resources"
+  },
+  {
+    "action": "list_resource_dependencies"
+  },
+  {
+    "action": "list_service_definitions"
+  },
+  {
+    "action": "list_external_compute_providers"
+  },
+  {
+    "action": "list_resource_requests"
+  },
+  {
+    "action": "list_run_sessions"
+  },
+  {
+    "action": "list_human_tasks"
+  },
+  {
+    "action": "healthz"
+  }
+]

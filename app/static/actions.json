@@ -1,0 +1,197 @@
+{
+  "register_agent": {
+    "label": "Register Agent",
+    "method": "POST",
+    "path": "/api/v1/agents/register"
+  },
+  "heartbeat_agent": {
+    "label": "Heartbeat Agent",
+    "method": "POST",
+    "path": "/api/v1/agents/{agent_id}/heartbeat"
+  },
+  "receive_message": {
+    "label": "Receive Message",
+    "method": "POST",
+    "path": "/api/v1/messages"
+  },
+  "claim_task": {
+    "label": "Claim Task",
+    "method": "POST",
+    "path": "/api/v1/tasks/{task_id}/claim"
+  },
+  "add_task_event": {
+    "label": "Add Task Event",
+    "method": "POST",
+    "path": "/api/v1/tasks/{task_id}/events"
+  },
+  "submit_resource_intent": {
+    "label": "Submit Resource Intent",
+    "method": "POST",
+    "path": "/api/v1/tasks/{task_id}/resource-intent"
+  },
+  "add_task_evidence": {
+    "label": "Add Task Evidence",
+    "method": "POST",
+    "path": "/api/v1/tasks/{task_id}/evidence"
+  },
+  "get_task": {
+    "label": "Get Task",
+    "method": "GET",
+    "path": "/api/v1/tasks/{task_id}"
+  },
+  "list_tasks": {
+    "label": "List Tasks",
+    "method": "GET",
+    "path": "/api/v1/tasks"
+  },
+  "run_simulated_a2": {
+    "label": "Run Simulated A2",
+    "method": "POST",
+    "path": "/api/v1/capability-tests/simulated-a2"
+  },
+  "get_tasks_for_entity": {
+    "label": "Get Tasks For Entity",
+    "method": "GET",
+    "path": "/api/v1/entities/tasks"
+  },
+  "create_executor": {
+    "label": "Create Executor",
+    "method": "POST",
+    "path": "/api/v1/executors"
+  },
+  "create_resource": {
+    "label": "Create Resource",
+    "method": "POST",
+    "path": "/api/v1/resources"
+  },
+  "list_resources": {
+    "label": "List Resources",
+    "method": "GET",
+    "path": "/api/v1/resources"
+  },
+  "create_resource_dependency": {
+    "label": "Create Resource Dependency",
+    "method": "POST",
+    "path": "/api/v1/resource-dependencies"
+  },
+  "list_resource_dependencies": {
+    "label": "List Resource Dependencies",
+    "method": "GET",
+    "path": "/api/v1/resource-dependencies"
+  },
+  "create_bifurcation": {
+    "label": "Create Bifurcation",
+    "method": "POST",
+    "path": "/api/v1/bifurcations"
+  },
+  "create_service_definition": {
+    "label": "Create Service Definition",
+    "method": "POST",
+    "path": "/api/v1/service-definitions"
+  },
+  "list_service_definitions": {
+    "label": "List Service Definitions",
+    "method": "GET",
+    "path": "/api/v1/service-definitions"
+  },
+  "create_external_compute_provider": {
+    "label": "Create External Compute Provider",
+    "method": "POST",
+    "path": "/api/v1/external-compute-providers"
+  },
+  "list_external_compute_providers": {
+    "label": "List External Compute Providers",
+    "method": "GET",
+    "path": "/api/v1/external-compute-providers"
+  },
+  "record_usage_event": {
+    "label": "Record Usage Event",
+    "method": "POST",
+    "path": "/api/v1/usage-events"
+  },
+  "list_usage_events": {
+    "label": "List Usage Events",
+    "method": "GET",
+    "path": "/api/v1/usage-events"
+  },
+  "consume_bifurcation": {
+    "label": "Consume Bifurcation",
+    "method": "POST",
+    "path": "/api/v1/bifurcations/{bifurcation_id}/consume"
+  },
+  "get_bifurcation_lineage": {
+    "label": "Get Bifurcation Lineage",
+    "method": "GET",
+    "path": "/api/v1/bifurcations/{bifurcation_id}/lineage"
+  },
+  "get_resource_state": {
+    "label": "Get Resource State",
+    "method": "GET",
+    "path": "/api/v1/resources/{resource_id}/state"
+  },
+  "create_account_profile": {
+    "label": "Create Account Profile",
+    "method": "POST",
+    "path": "/api/v1/account-profiles"
+  },
+  "list_resource_requests": {
+    "label": "List Resource Requests",
+    "method": "GET",
+    "path": "/api/v1/resource-requests"
+  },
+  "create_resource_request": {
+    "label": "Create Resource Request",
+    "method": "POST",
+    "path": "/api/v1/resource-requests"
+  },
+  "approve_resource_request": {
+    "label": "Approve Resource Request",
+    "method": "POST",
+    "path": "/api/v1/resource-requests/{request_id}/approve"
+  },
+  "list_run_sessions": {
+    "label": "List Run Sessions",
+    "method": "GET",
+    "path": "/api/v1/run-sessions"
+  },
+  "start_run_session": {
+    "label": "Start Run Session",
+    "method": "POST",
+    "path": "/api/v1/run-sessions"
+  },
+  "record_run_action": {
+    "label": "Record Run Action",
+    "method": "POST",
+    "path": "/api/v1/run-sessions/{session_id}/actions"
+  },
+  "complete_run_session": {
+    "label": "Complete Run Session",
+    "method": "POST",
+    "path": "/api/v1/run-sessions/{session_id}/complete"
+  },
+  "get_run_audit_events": {
+    "label": "Get Run Audit Events",
+    "method": "GET",
+    "path": "/api/v1/run-sessions/{session_id}/audit-events"
+  },
+  "list_human_tasks": {
+    "label": "List Human Tasks",
+    "method": "GET",
+    "path": "/api/v1/human-tasks"
+  },
+  "create_human_task": {
+    "label": "Create Human Task",
+    "method": "POST",
+    "path": "/api/v1/human-tasks"
+  },
+  "complete_human_task": {
+    "label": "Complete Human Task",
+    "method": "POST",
+    "path": "/api/v1/human-tasks/{task_id}/complete"
+  },
+  "healthz": {
+    "label": "Healthz",
+    "method": "GET",
+    "path": "/healthz"
+  }
+}

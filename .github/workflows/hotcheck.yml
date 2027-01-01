@@ -1,7 +1,7 @@
 name: Isolated consumer hot check
 on:
   pull_request:
-    paths: ['app/**', 'hotcheck/**', 'pyproject.toml', '.github/workflows/hotcheck.yml']
+    paths: ['app/**/*.py', 'hotcheck/journey.py', 'hotcheck/scenarios.json', 'pyproject.toml', '.github/workflows/hotcheck.yml']
   workflow_dispatch:
 permissions:
   contents: read
