@@ -79,7 +79,7 @@ def exercise(user, classify):
                 artifact.write_text(result)
                 event('completed',result=dict(summary=result,artifactUris=[artifact.as_uri()]))
                 # Read the persisted result from a second consumer session.
-                with TestClient(create_app()) as reader:
+                with TestClient(create_app(), headers={"X-RE8CH-Tenant": headers["X-RE8CH-Tenant"]}) as reader:
                     view = reader.get('/api/v1/'+path).raise_for_status().json()
                     answer = view['task']['result']['summary']
                     assert answer == artifact.read_text() == case['expected']

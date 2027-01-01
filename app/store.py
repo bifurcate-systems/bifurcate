@@ -197,11 +197,12 @@ class SandboxStore:
             agent.lease_expires_at = current + timedelta(seconds=agent.lease_seconds)
             return agent
 
-    def receive_message(self, payload: A2AMessageCreate) -> A2AMessage:
+    def receive_message(self, payload: A2AMessageCreate, tenant: str = "legacy") -> A2AMessage:
         with self._lock:
             self._require_live_agent(payload.recipient)
             existing = self.messages.get(payload.message_id)
             if existing:
+                self._require_task(existing.task_id, tenant)
                 expected = payload.model_dump(exclude={"created_at"}, by_alias=False)
                 actual = existing.model_dump(exclude={"accepted_at", "duplicate", "created_at"}, by_alias=False)
                 if actual != expected:
@@ -212,6 +213,7 @@ class SandboxStore:
                 raise HTTPException(status_code=409, detail="taskId already belongs to another message")
             message = A2AMessage(**payload.model_dump(), duplicate=False)
             task = AgentTask(
+                owner_tenant_ref=tenant,
                 taskId=payload.task_id,
                 messageId=payload.message_id,
                 sender=payload.sender,
@@ -223,9 +225,9 @@ class SandboxStore:
             self.task_events[task.task_id] = []
             return message
 
-    def claim_task(self, task_id: str, payload: TaskClaim) -> AgentTask:
+    def claim_task(self, task_id: str, payload: TaskClaim, tenant: str = "legacy") -> AgentTask:
         with self._lock:
-            task = self._require_task(task_id)
+            task = self._require_task(task_id, tenant=tenant)
             self._require_live_agent(payload.agent_id)
             if task.recipient != payload.agent_id:
                 raise HTTPException(status_code=403, detail="task recipient does not match claiming agent")
@@ -242,9 +244,9 @@ class SandboxStore:
             ))
             return task
 
-    def add_task_event(self, task_id: str, payload: TaskEventCreate) -> TaskEvent:
+    def add_task_event(self, task_id: str, payload: TaskEventCreate, tenant: str = "legacy") -> TaskEvent:
         with self._lock:
-            task = self._require_task(task_id)
+            task = self._require_task(task_id, tenant=tenant)
             if payload.actor_id != task.claimed_by:
                 raise HTTPException(status_code=403, detail="only the claiming agent may advance the task")
             allowed = {
@@ -270,9 +272,9 @@ class SandboxStore:
                 task.result = payload.result
             return self._append_task_event(task, payload)
 
-    def submit_resource_intent(self, task_id: str, payload: ResourceIntentCreate) -> ResourceIntent:
+    def submit_resource_intent(self, task_id: str, payload: ResourceIntentCreate, tenant: str = "legacy") -> ResourceIntent:
         with self._lock:
-            task = self._require_task(task_id)
+            task = self._require_task(task_id, tenant=tenant)
             if task.status not in {TaskStatus.PLANNING, TaskStatus.RESOURCE_PENDING}:
                 raise HTTPException(status_code=409, detail="resource intent requires a planning task")
             existing_id = self.intent_by_idempotency_key.get(payload.idempotency_key)
@@ -298,8 +300,9 @@ class SandboxStore:
                     metadata={"reasons": decision.reasons, "policy_version": decision.policy_version},
                 ))
                 return intent
-            terminal_id = self._ensure_standard_resources()
+            terminal_id = self._ensure_standard_resources(tenant=tenant)
             bifurcation = self.create_bifurcation(BifurcationCreate(
+                owner_tenant_ref=tenant,
                 agent_id=task.claimed_by or task.recipient,
                 purpose=payload.purpose,
                 terminal_resource_id=terminal_id,
@@ -322,16 +325,16 @@ class SandboxStore:
                 ))
             return intent
 
-    def add_entity_evidence(self, task_id: str, payload: EntityEvidenceCreate) -> EntityEvidence:
+    def add_entity_evidence(self, task_id: str, payload: EntityEvidenceCreate, tenant: str = "legacy") -> EntityEvidence:
         with self._lock:
-            task = self._require_task(task_id)
+            task = self._require_task(task_id, tenant=tenant)
             evidence = EntityEvidence(**payload.model_dump(), task_id=task_id, trace_id=task.trace_id)
             self.entity_evidence[evidence.id] = evidence
             return evidence
 
-    def get_task_view(self, task_id: str) -> TaskView:
+    def get_task_view(self, task_id: str, tenant: str = "legacy") -> TaskView:
         with self._lock:
-            task = self._require_task(task_id)
+            task = self._require_task(task_id, tenant=tenant)
             intent = self.resource_intents.get(task.resource_intent_id or "")
             bifurcation = self.bifurcations.get(task.bifurcation_id or "")
             return TaskView(
@@ -343,17 +346,17 @@ class SandboxStore:
                 evidence=[item for item in self.entity_evidence.values() if item.task_id == task_id],
             )
 
-    def tasks_for_entity(self, entity_ref: str) -> list[TaskView]:
+    def tasks_for_entity(self, entity_ref: str, tenant: str = "legacy") -> list[TaskView]:
         with self._lock:
             task_ids = {item.task_id for item in self.entity_evidence.values() if item.entity_ref == entity_ref}
-            return [self.get_task_view(task_id) for task_id in sorted(task_ids)]
+            return [self.get_task_view(task_id, tenant=tenant) for task_id in sorted(task_ids) if self.tasks[task_id].owner_tenant_ref == tenant]
 
-    def list_task_views(self) -> list[TaskView]:
+    def list_task_views(self, tenant: str = "legacy") -> list[TaskView]:
         with self._lock:
             ordered = sorted(self.tasks.values(), key=lambda item: item.updated_at, reverse=True)
-            return [self.get_task_view(item.task_id) for item in ordered]
+            return [self.get_task_view(item.task_id, tenant=tenant) for item in ordered if item.owner_tenant_ref == tenant]
 
-    def run_simulated_a2(self) -> TaskView:
+    def run_simulated_a2(self, tenant: str = "legacy") -> TaskView:
         with self._lock:
             suffix = now_utc().strftime("%Y%m%d%H%M%S%f")
             agent_id = "agent-a2"
@@ -370,17 +373,17 @@ class SandboxStore:
                 sender="bifurcate-trace-console", recipient=agent_id, traceId=trace_id,
                 parts=[MessagePart(kind="text", content="运行标准服务能力测试并生成可追溯成果。")],
             )
-            self.receive_message(message)
-            self.receive_message(message)
-            self.claim_task(task_id, TaskClaim(agentId=agent_id))
+            self.receive_message(message, tenant=tenant)
+            self.receive_message(message, tenant=tenant)
+            self.claim_task(task_id, TaskClaim(agentId=agent_id), tenant=tenant)
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="agent.planning", targetStatus=TaskStatus.PLANNING,
                 actorId=agent_id, summary="A2 parsed the message and planned the task",
-            ))
+            ), tenant=tenant)
             intent = self.submit_resource_intent(task_id, ResourceIntentCreate(
                 purpose="complete the standard service capability task",
                 idempotencyKey=f"{task_id}/resources/v1",
-            ))
+            ), tenant=tenant)
             if not intent.bifurcation_id:
                 raise HTTPException(status_code=500, detail="standard simulated intent was denied")
             self.consume_bifurcation(intent.bifurcation_id, BifurcationConsumption(
@@ -401,15 +404,15 @@ class SandboxStore:
                 self.add_entity_evidence(task_id, EntityEvidenceCreate(
                     entityType=entity_type, entityRef=entity_ref, relation=relation,
                     details=details, evidenceUri=f"audit://{trace_id}/{entity_type}",
-                ))
+                ), tenant=tenant)
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="resource.provisioned", targetStatus=TaskStatus.PROVISIONED,
                 actorId=agent_id, summary="A2 received approved Claim bindings",
-            ))
+            ), tenant=tenant)
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="task.running", targetStatus=TaskStatus.RUNNING,
                 actorId=agent_id, summary="A2 executed the simulated standard task",
-            ))
+            ), tenant=tenant)
             artifacts = {
                 "report.md": "# A2 标准任务报告\n\nMessaging、Claim、Bifurcation、Provider Binding 与回收流程完成。",
                 "sources.json": json.dumps([{"type": "service-flow", "traceId": trace_id}], ensure_ascii=False),
@@ -423,16 +426,16 @@ class SandboxStore:
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="task.completed", targetStatus=TaskStatus.COMPLETED,
                 actorId=agent_id, summary=result.summary, result=result,
-            ))
+            ), tenant=tenant)
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="resource.releasing", targetStatus=TaskStatus.RELEASING,
                 actorId=agent_id, summary="A2 released temporary Claims",
-            ))
+            ), tenant=tenant)
             self.add_task_event(task_id, TaskEventCreate(
                 eventType="resource.released", targetStatus=TaskStatus.RELEASED,
                 actorId=agent_id, summary="A2 cleanup completed",
-            ))
-            return self.get_task_view(task_id)
+            ), tenant=tenant)
+            return self.get_task_view(task_id, tenant=tenant)
 
     def create_executor(self, payload: ExecutorCreate) -> Executor:
         with self._lock:
@@ -923,7 +926,7 @@ class SandboxStore:
             reasons=reasons or ["request matches the standard agent capability profile"],
         )
 
-    def _ensure_standard_resources(self) -> str:
+    def _ensure_standard_resources(self, tenant: str = "legacy") -> str:
         specs = {
             "compute": ResourceCreate(
                 name="cluster-cpu-ram", kind=ResourceKind.COMPUTE,
@@ -948,10 +951,13 @@ class SandboxStore:
                 metadata={"claim_class": "sandbox.microvm.standard", "provider_binding": "deferred"},
             ),
         }
+        prefix = "" if tenant == "legacy" else tenant + ":"
         for key, spec in specs.items():
+            key = prefix + key
+            spec.owner_tenant_ref = tenant
             if key not in self.standard_resource_ids:
                 self.standard_resource_ids[key] = self.create_resource(spec, actor_id="bifurcate-policy").id
-        terminal_id = self.standard_resource_ids["sandbox"]
+        terminal_id = self.standard_resource_ids[prefix + "sandbox"]
         relations = {
             "compute": "executes_on",
             "network": "routes_through",
@@ -960,13 +966,14 @@ class SandboxStore:
         }
         from .models import DependencyRelation
         for key, relation in relations.items():
-            upstream_id = self.standard_resource_ids[key]
+            upstream_id = self.standard_resource_ids[prefix + key]
             exists = any(
                 item.upstream_resource_id == upstream_id and item.downstream_resource_id == terminal_id
                 for item in self.dependencies.values()
             )
             if not exists:
                 self.create_dependency(ResourceDependencyCreate(
+                    owner_tenant_ref=tenant,
                     upstream_resource_id=upstream_id,
                     downstream_resource_id=terminal_id,
                     relation=DependencyRelation(relation),
@@ -1119,8 +1126,8 @@ class SandboxStore:
             raise HTTPException(status_code=409, detail="agent lease expired")
         return agent
 
-    def _require_task(self, task_id: str) -> AgentTask:
+    def _require_task(self, task_id: str, tenant: str = "legacy") -> AgentTask:
         task = self.tasks.get(task_id)
-        if not task:
+        if not task or task.owner_tenant_ref != tenant:
             raise HTTPException(status_code=404, detail="task not found")
         return task
